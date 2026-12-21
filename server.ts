@@ -94,10 +94,149 @@ function parsePositiveInt(raw: string | undefined): number | null {
 let seedPromise: Promise<void> | null = null;
 let seededDone = false;
 
+async function ensureTables(): Promise<void> {
+  // On pre-migrated DBs (e.g. Cloud SQL with a least-privilege runtime user), skip DDL.
+  const check = await db.execute(sql`SELECT to_regclass('public.site_settings') AS tbl`);
+  const firstRow = (check as { rows?: Array<{ tbl?: string | null }> }).rows?.[0];
+  if (firstRow?.tbl) return;
+
+  await db.execute(sql.raw(`
+    CREATE TABLE IF NOT EXISTS users (
+      id serial PRIMARY KEY,
+      uid text NOT NULL UNIQUE,
+      email text NOT NULL,
+      full_name text NOT NULL DEFAULT 'Resident User',
+      purok text NOT NULL DEFAULT 'Purok 1',
+      phone text NOT NULL DEFAULT '',
+      address text NOT NULL DEFAULT 'Casibarag Norte, Cabagan, Isabela',
+      role text NOT NULL DEFAULT 'resident',
+      verification_status text NOT NULL DEFAULT 'Pending',
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS announcements (
+      id serial PRIMARY KEY,
+      title text NOT NULL,
+      category text NOT NULL DEFAULT 'Community',
+      summary text NOT NULL,
+      content text NOT NULL,
+      image_url text NOT NULL,
+      published_date text NOT NULL,
+      author_name text NOT NULL DEFAULT 'Barangay Information Office',
+      is_published boolean NOT NULL DEFAULT true,
+      is_featured boolean NOT NULL DEFAULT false,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS officials (
+      id serial PRIMARY KEY,
+      full_name text NOT NULL,
+      position text NOT NULL,
+      committee text NOT NULL DEFAULT 'Executive Office',
+      term_label text NOT NULL DEFAULT '2023–2026 (Placeholder)',
+      photo_url text NOT NULL DEFAULT '',
+      email text NOT NULL DEFAULT '',
+      phone text NOT NULL DEFAULT '',
+      bio text NOT NULL DEFAULT '',
+      sort_order integer NOT NULL DEFAULT 1,
+      is_placeholder boolean NOT NULL DEFAULT true,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS projects (
+      id serial PRIMARY KEY,
+      title text NOT NULL,
+      category text NOT NULL DEFAULT 'Infrastructure',
+      summary text NOT NULL,
+      description text NOT NULL,
+      location text NOT NULL DEFAULT 'Casibarag Norte, Cabagan, Isabela',
+      budget_label text NOT NULL DEFAULT 'Placeholder — For Verification',
+      contractor_label text NOT NULL DEFAULT 'Barangay Engineering Office',
+      progress_percent integer NOT NULL DEFAULT 50,
+      status text NOT NULL DEFAULT 'Ongoing',
+      target_date text NOT NULL DEFAULT 'Q2 2027',
+      image_url text NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS events (
+      id serial PRIMARY KEY,
+      title text NOT NULL,
+      event_date text NOT NULL,
+      event_time text NOT NULL DEFAULT '8:00 AM',
+      venue text NOT NULL DEFAULT 'Barangay Covered Court',
+      category text NOT NULL DEFAULT 'Community',
+      description text NOT NULL,
+      image_url text NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS applications (
+      id serial PRIMARY KEY,
+      tracking_code text NOT NULL UNIQUE,
+      user_id integer REFERENCES users(id) ON DELETE SET NULL,
+      applicant_name text NOT NULL,
+      applicant_email text NOT NULL,
+      applicant_phone text NOT NULL,
+      purok text NOT NULL,
+      address text NOT NULL,
+      service_type text NOT NULL,
+      purpose text NOT NULL,
+      details text NOT NULL DEFAULT '',
+      fee_label text NOT NULL DEFAULT '₱50.00 (Demo Fee)',
+      status text NOT NULL DEFAULT 'Pending',
+      admin_remarks text NOT NULL DEFAULT '',
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS notifications (
+      id serial PRIMARY KEY,
+      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      message text NOT NULL,
+      type text NOT NULL DEFAULT 'info',
+      is_read boolean NOT NULL DEFAULT false,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS contact_messages (
+      id serial PRIMARY KEY,
+      full_name text NOT NULL,
+      email text NOT NULL,
+      phone text NOT NULL DEFAULT '',
+      subject text NOT NULL,
+      message text NOT NULL,
+      status text NOT NULL DEFAULT 'New',
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS transparency_docs (
+      id serial PRIMARY KEY,
+      title text NOT NULL,
+      category text NOT NULL DEFAULT 'Budget & Finance',
+      fiscal_year text NOT NULL DEFAULT '2026',
+      amount_label text NOT NULL DEFAULT 'For Verification',
+      published_date text NOT NULL,
+      summary text NOT NULL,
+      file_reference text NOT NULL DEFAULT 'BCN-DOC-2026-001',
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+      id serial PRIMARY KEY,
+      email text NOT NULL UNIQUE,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id serial PRIMARY KEY,
+      key text NOT NULL UNIQUE,
+      value text NOT NULL,
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+  `));
+}
+
 async function ensureSeeded(): Promise<void> {
   if (seededDone) return;
   if (!seedPromise) {
     seedPromise = (async () => {
+      await ensureTables();
       const existingSettings = await db.select({ id: siteSettings.id }).from(siteSettings).limit(1);
       if (existingSettings.length === 0) {
         await db.insert(siteSettings).values(SEED_SETTINGS).onConflictDoNothing();

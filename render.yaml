@@ -1,0 +1,23 @@
+databases:
+  - name: barangay-casibarag-db
+    plan: free
+    databaseName: barangay_portal
+    user: barangay_admin
+
+services:
+  - type: web
+    name: barangay-casibarag-norte
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/public/bootstrap
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: barangay-casibarag-db
+          property: connectionString
+      - key: ADMIN_EMAILS
+        sync: false
