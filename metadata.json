@@ -1,0 +1,6 @@
+{
+  "name": "Barangay Casibarag Norte v3.O",
+  "description": "Official digital government portal of Barangay Casibarag Norte, Cabagan, Isabela, Philippines — online document services, announcements, community projects, transparency, resident dashboard, and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
